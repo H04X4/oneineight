@@ -1,0 +1,26 @@
+# Render Blueprint: New → Blueprint → выбрать этот репозиторий.
+# Секреты (BOT_TOKEN, DATABASE_URL) Render попросит ввести в своём интерфейсе — в репозиторий они не попадают.
+services:
+  - type: web
+    name: oneineight
+    runtime: docker
+    plan: free
+    region: frankfurt
+    dockerfilePath: ./Dockerfile
+    healthCheckPath: /healthz
+    autoDeploy: true
+    envVars:
+      - key: BOT_TOKEN
+        sync: false
+      - key: DATABASE_URL
+        sync: false
+      - key: SESSION_SECRET
+        generateValue: true
+      - key: INTERNAL_KEY
+        generateValue: true
+      - key: ADMIN_ID
+        value: "1107170408"
+      - key: CHANNEL
+        value: "@oneineightb"
+      - key: DB_TIMEZONE
+        value: Asia/Yekaterinburg

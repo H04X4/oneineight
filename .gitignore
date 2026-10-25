@@ -1,0 +1,8 @@
+node_modules/
+web/dist/
+.run/
+.env
+.DS_Store
+*.log
+*.tsbuildinfo
+.claude/

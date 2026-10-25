@@ -1,0 +1,9 @@
+.git
+.env
+.env.*
+!.env.example
+.run
+**/node_modules
+web/dist
+**/*.log
+.DS_Store
