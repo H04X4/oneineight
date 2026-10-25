@@ -59,9 +59,10 @@ export function useLive(onEvent?: (e: LiveEvent, fresh: boolean) => void) {
       }
     }
     connect()
-    const loadStats = () => fetch('/api/users/stats').then((r) => r.json()).then(setStats).catch(() => {})
+    // свёрнутое приложение сервер не опрашивает
+    const loadStats = () => !document.hidden && fetch('/api/users/stats').then((r) => r.json()).then(setStats).catch(() => {})
     loadStats()
-    const id = setInterval(loadStats, 20000)
+    const id = setInterval(loadStats, 30000)
     return () => {
       closed = true
       es?.close()

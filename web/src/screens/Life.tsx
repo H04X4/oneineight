@@ -53,10 +53,17 @@ export function LifeScreen({ life, minutes, pauses, onPausesOff, onSave, onDeath
   const progressRef = useRef<HTMLDivElement>(null)
 
   // ——— связь с другими игроками ———
+  // Серверу хватает возраста с точностью до нескольких лет: шлём раз в 4 года или при переезде
+  const lastBeat = useRef<{ age: number; place: string } | null>(null)
   useEffect(() => {
     if (life.dead) return
-    beat({ id: life.id, age: life.age, residence: life.residenceId, city: life.cityIdx }).catch(() => {})
-    if (!life.partner && life.age >= 18 && life.age <= 50 && !life.flags.match) {
+    const place = `${life.residenceId}:${life.cityIdx}`
+    const prev = lastBeat.current
+    if (!prev || prev.place !== place || life.age - prev.age >= 4) {
+      lastBeat.current = { age: life.age, place }
+      beat({ id: life.id, age: life.age, residence: life.residenceId, city: life.cityIdx }).catch(() => {})
+    }
+    if (!life.partner && life.age >= 18 && life.age <= 50 && life.age % 3 === 0 && !life.flags.match) {
       findMatch({ country: life.residenceId, city: life.cityIdx, sex: life.sex === 'M' ? 'F' : 'M', age: life.age })
         .then((r) => {
           if (r.found && r.match) life.flags.match = JSON.stringify(r.match)
@@ -95,9 +102,9 @@ export function LifeScreen({ life, minutes, pauses, onPausesOff, onSave, onDeath
         bump()
       }
     }
-    const poll = () => getBonds().then(apply).catch(() => {})
+    const poll = () => !document.hidden && getBonds().then(apply).catch(() => {})
     poll()
-    const id = setInterval(poll, 20000)
+    const id = setInterval(poll, 45000)
     return () => clearInterval(id)
   }, [life, onSave, bump])
 

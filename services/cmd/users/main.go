@@ -35,10 +35,23 @@ type Event struct {
 	At      time.Time      `json:"at"`
 }
 
-// hub рассылает новые события всем подписчикам SSE.
+// liveKinds — события, которые новый зритель видит в ленте сразу при подключении.
+var liveKinds = map[string]bool{"birth": true, "death": true, "visit": true, "meet": true, "wedding": true, "channel_join": true}
+
+const recentMax = 24
+
+// hub рассылает новые события всем подписчикам SSE и помнит последние —
+// подключение к ленте обходится без запроса к базе.
 type hub struct {
-	mu   sync.Mutex
-	subs map[chan Event]struct{}
+	mu     sync.Mutex
+	subs   map[chan Event]struct{}
+	recent []Event // новые в начале
+}
+
+func (h *hub) snapshot() []Event {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return append(make([]Event, 0, len(h.recent)), h.recent...)
 }
 
 func (h *hub) sub() chan Event {
@@ -55,9 +68,31 @@ func (h *hub) unsub(ch chan Event) {
 	h.mu.Unlock()
 }
 
+func recentEvents(ctx context.Context, pool *pgxpool.Pool) []Event {
+	rows, err := pool.Query(ctx, `select id, kind, country, payload, created_at from events
+	  where kind in ('birth','death','visit','meet','wedding','channel_join') order by id desc limit $1`, recentMax)
+	if err != nil {
+		return nil
+	}
+	recent, _ := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Event, error) {
+		var e Event
+		var p []byte
+		err := row.Scan(&e.ID, &e.Kind, &e.Country, &p, &e.At)
+		_ = json.Unmarshal(p, &e.Payload)
+		return e, err
+	})
+	return recent
+}
+
 func (h *hub) publish(e Event) {
 	h.mu.Lock()
 	defer h.mu.Unlock()
+	if liveKinds[e.Kind] {
+		h.recent = append([]Event{e}, h.recent...)
+		if len(h.recent) > recentMax {
+			h.recent = h.recent[:recentMax]
+		}
+	}
 	for ch := range h.subs {
 		select {
 		case ch <- e:
@@ -132,7 +167,8 @@ func main() {
 		slog.Error("database", "err", err)
 		os.Exit(1)
 	}
-	s := &server{db: pool, hub: &hub{subs: map[chan Event]struct{}{}}, log: slog.New(slog.NewTextHandler(os.Stdout, nil)).With("svc", "users")}
+	// после перезапуска лента не пустая: последние события берём из базы один раз
+	s := &server{db: pool, hub: &hub{subs: map[chan Event]struct{}{}, recent: recentEvents(ctx, pool)}, log: slog.New(slog.NewTextHandler(os.Stdout, nil)).With("svc", "users")}
 
 	authed := func(next func(w http.ResponseWriter, r *http.Request, c session.Claims)) http.HandlerFunc {
 		return func(w http.ResponseWriter, r *http.Request) {
@@ -274,14 +310,31 @@ func main() {
 	}))
 
 	// Короткая сводка для главного экрана
+	// Общие счётчики одни на всех: считаем не чаще раза в 10 секунд, а не на каждый запрос.
+	// Пока один запрос обновляет кэш, остальные ждут его, а не идут в базу толпой.
+	var stats struct {
+		sync.Mutex
+		at time.Time
+		v  map[string]int
+	}
 	mux.HandleFunc("GET /api/users/stats", func(w http.ResponseWriter, r *http.Request) {
-		var online, living, lives, players int
-		_ = pool.QueryRow(r.Context(), `select
-		  (select count(*) from users where last_seen > now() - interval '5 minutes'),
-		  (select count(*) from lives where died_at is null and born_at > now() - interval '2 days'),
-		  (select count(*) from lives where died_at is not null),
-		  (select count(*) from users)`).Scan(&online, &living, &lives, &players)
-		httpx.JSON(w, 200, map[string]int{"online": online, "living": living, "lives": lives, "players": players})
+		stats.Lock()
+		defer stats.Unlock()
+		if stats.v == nil || time.Since(stats.at) > 10*time.Second {
+			var online, living, lives, players int
+			err := pool.QueryRow(r.Context(), `select
+			  (select count(*) from users where last_seen > now() - interval '5 minutes'),
+			  (select count(*) from lives where died_at is null and born_at > now() - interval '2 days'),
+			  (select count(*) from lives where died_at is not null),
+			  (select count(*) from users)`).Scan(&online, &living, &lives, &players)
+			if err == nil {
+				stats.v = map[string]int{"online": online, "living": living, "lives": lives, "players": players}
+				stats.at = time.Now()
+			} else if stats.v == nil {
+				stats.v = map[string]int{"online": 0, "living": 0, "lives": 0, "players": 0}
+			}
+		}
+		httpx.JSON(w, 200, stats.v)
 	})
 
 	// Живой поток событий для глобуса (Server-Sent Events)
@@ -297,20 +350,9 @@ func main() {
 		ch := s.hub.sub()
 		defer s.hub.unsub(ch)
 
-		rows, err := pool.Query(r.Context(), `select id, kind, country, payload, created_at from events
-		  where kind in ('birth','death','visit','meet','wedding','channel_join') order by id desc limit 24`)
-		if err == nil {
-			recent, _ := pgx.CollectRows(rows, func(row pgx.CollectableRow) (Event, error) {
-				var e Event
-				var p []byte
-				err := row.Scan(&e.ID, &e.Kind, &e.Country, &p, &e.At)
-				_ = json.Unmarshal(p, &e.Payload)
-				return e, err
-			})
-			b, _ := json.Marshal(recent)
-			fmt.Fprintf(w, "event: init\ndata: %s\n\n", b)
-			fl.Flush()
-		}
+		b, _ := json.Marshal(s.hub.snapshot())
+		fmt.Fprintf(w, "event: init\ndata: %s\n\n", b)
+		fl.Flush()
 		ping := time.NewTicker(20 * time.Second)
 		defer ping.Stop()
 		for {
