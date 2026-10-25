@@ -25,6 +25,7 @@ const sessionTTL = 7 * 24 * time.Hour
 type userInfo struct {
 	CaptchaAt int64  `json:"captchaAt"`
 	Lang      string `json:"lang"`
+	Admin     bool   `json:"admin"`
 }
 
 func main() {
@@ -98,6 +99,8 @@ func main() {
 			if info, ok := lookup(c.UID); ok {
 				c.Captcha = info.CaptchaAt > 0
 				savedLang = info.Lang
+				// админ из окружения или выданный в базе (users.is_admin)
+				c.Admin = c.Admin || info.Admin
 			}
 		} else if prevErr == nil && !prev.Telegram {
 			c = prev

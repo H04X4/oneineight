@@ -33,3 +33,10 @@ func TestHubDeliversToSubscribers(t *testing.T) {
 		t.Fatal("visit must stay in recent")
 	}
 }
+
+func TestIsAdminFromEnvSkipsDB(t *testing.T) {
+	s := &server{} // без базы: главный админ определяется по ADMIN_ID
+	if !s.isAdmin(t.Context(), "tg1107170408", "1107170408") {
+		t.Fatal("ADMIN_ID must be admin")
+	}
+}

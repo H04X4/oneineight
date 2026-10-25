@@ -29,6 +29,8 @@ create table if not exists users (
 );
 create index if not exists users_last_seen on users(last_seen desc);
 alter table users add column if not exists photo_url text not null default '';
+-- права админа выдаются прямо в базе: update users set is_admin = true where telegram_id = …
+alter table users add column if not exists is_admin boolean not null default false;
 
 create table if not exists lives (
   id          text primary key,

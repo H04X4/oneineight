@@ -377,9 +377,10 @@ func main() {
 			Lang      string `json:"lang"`
 			CaptchaAt int64  `json:"captchaAt"`
 			Bot       bool   `json:"botStarted"`
+			Admin     bool   `json:"admin"`
 		}
-		err := pool.QueryRow(r.Context(), `select id, lang, coalesce(extract(epoch from captcha_at)::bigint, 0), bot_started from users where id=$1`,
-			r.PathValue("id")).Scan(&u.ID, &u.Lang, &u.CaptchaAt, &u.Bot)
+		err := pool.QueryRow(r.Context(), `select id, lang, coalesce(extract(epoch from captcha_at)::bigint, 0), bot_started, is_admin from users where id=$1`,
+			r.PathValue("id")).Scan(&u.ID, &u.Lang, &u.CaptchaAt, &u.Bot, &u.Admin)
 		if err != nil {
 			httpx.Error(w, 404, "not found")
 			return
@@ -461,6 +462,7 @@ func main() {
 		secret:      secret,
 		internalKey: internalKey,
 		channel:     config.Get("CHANNEL", "@oneineightb"),
+		adminID:     config.Get("ADMIN_ID", ""),
 		urlFile:     config.Get("PUBLIC_URL_FILE", root+"/.run/public_url"),
 		shareDir:    config.Get("SHARE_DIR", root+"/.run/data/share"),
 		tg:          tgapi.New(config.Must("BOT_TOKEN")),

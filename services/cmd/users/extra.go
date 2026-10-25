@@ -27,6 +27,7 @@ type extraCfg struct {
 	secret      string
 	internalKey string
 	channel     string
+	adminID     string // главный админ из окружения — через базу его не снять
 	urlFile     string
 	shareDir    string
 	tg          *tgapi.Client
@@ -123,7 +124,9 @@ func (s *server) routesExtra(mux *http.ServeMux, cfg extraCfg) {
 
 	// ——— админ-панель ———
 	mux.HandleFunc("GET /api/users/admin", authed(func(w http.ResponseWriter, r *http.Request, c session.Claims) {
-		if !c.Admin {
+		// метка в сессии — для интерфейса, а право сверяем с базой на каждом запросе:
+		// снятый админ теряет доступ сразу, а не когда истечёт сессия
+		if !c.Admin || !s.isAdmin(r.Context(), c.UID, cfg.adminID) {
 			httpx.Error(w, http.StatusForbidden, "admins only")
 			return
 		}
@@ -416,4 +419,14 @@ func (s *server) adminFull(ctx context.Context) (map[string]any, error) {
 		out["recent"] = recent
 	}
 	return out, nil
+}
+
+// isAdmin — главный админ из ADMIN_ID или игрок с is_admin в базе.
+func (s *server) isAdmin(ctx context.Context, uid, adminID string) bool {
+	if adminID != "" && uid == "tg"+adminID {
+		return true
+	}
+	var ok bool
+	_ = s.db.QueryRow(ctx, `select is_admin from users where id=$1`, uid).Scan(&ok)
+	return ok
 }

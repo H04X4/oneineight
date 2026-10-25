@@ -40,3 +40,20 @@ scripts/stop.sh
 - Render даёт 750 бесплатных часов в месяц — одному сервису хватает на весь месяц.
 - Обновить игру: `git push` — Render пересоберёт и выкатит сам.
 - Локально проект по-прежнему запускается `scripts/start.sh` (бот через long polling, туннель).
+
+## Выдать админку через базу
+Главный админ задан в `ADMIN_ID` (render.yaml) — его через базу не снять.
+Остальных добавляют SQL-командой: в облаке — **Neon → SQL Editor**, локально — `psql -h 127.0.0.1 -d oneineight`.
+
+```sql
+-- выдать (Telegram ID человека; сработает, даже если он ещё не заходил)
+insert into users(id, telegram_id, is_admin) values ('tg123456789', 123456789, true)
+on conflict (id) do update set is_admin = true;
+
+-- снять — доступ к статистике пропадает сразу
+update users set is_admin = false where telegram_id = 123456789;
+
+-- кто сейчас админ
+select telegram_id, name from users where is_admin;
+```
+Вкладка «Админ» появится у человека, когда он заново откроет мини-приложение.
